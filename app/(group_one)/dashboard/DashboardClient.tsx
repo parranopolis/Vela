@@ -26,6 +26,10 @@ export function DashboardClients({rules} : {rules: rulesStructure}) {
     const [isCollapsed, setIsCollapsed] = useState(false)
     const [isLegendOpen, setIsLegendOpen] = useState(false)
 
+    
+    const handleAppointmentDeleted = (deletedId: string) => {
+        setAppointments(prev => prev.filter(item => item.id !== deletedId))
+    }
     useEffect(()=>{
         if(!user) return
             AppointmentFetchData(user.uid, rules.saleStatus)
@@ -98,7 +102,14 @@ export function DashboardClients({rules} : {rules: rulesStructure}) {
                         {isLoading ? <LoadingSpinner/> : <>
                             {isCollapsed ? null :     appointments && appointments.length > 0 ? (
                                 <ul className="space-y-2">
-                                    {appointments.map((cardInfo) => (<AppointmentCard key={`${cardInfo.id}+${cardInfo.createdAt}`} CardInfo={cardInfo} />))}
+                                    {appointments.map((cardInfo) => (
+                                        <AppointmentCard 
+                                            key={`${cardInfo.id}+${cardInfo.createdAt}`} 
+                                            CardInfo={cardInfo} 
+                                            onDeleteSuccess={handleAppointmentDeleted}
+                                            />
+                                        ))
+                                    }
                                 </ul>
                             ) : (
                                 <NoAppointmentsCard message={rules.noDataMessage} />

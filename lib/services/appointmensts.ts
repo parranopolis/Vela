@@ -1,6 +1,6 @@
 import { AppointmentData } from '@/types';
 import { db } from '../firebase/config'
-import { collection, addDoc, query, where, getDocs, Timestamp, orderBy } from 'firebase/firestore'
+import { collection, addDoc, query, where, getDocs, Timestamp, orderBy, deleteDoc, doc } from 'firebase/firestore'
 /**
  * Bring Information from the Appointments collection in firebase
  * it decide whats the leadStatus on the appointment and build the query base on what the user needs to see
@@ -78,4 +78,19 @@ export async function setUpAppointment(objAppointmentData : object) {
    } catch(error){
     console.log(error)
    }
+}
+
+/**
+ * Delete an appointment from the Firestore database based on the provided appointment ID.
+ * @param appointmentId - The ID of the appointment to be deleted.
+ * @returns A promise that resolves when the deletion is complete. 
+ * @param appointmentId 
+ */
+export async function DeleteAppointment(appointmentId: string) {
+    try {
+        const appointmentRef = doc(db, 'appointments', appointmentId);
+        await deleteDoc(appointmentRef);
+    } catch (error) {
+        console.error("Error deleting appointment:", error);
+    }   
 }

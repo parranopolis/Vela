@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {Timestamp} from "firebase/firestore"
+import { DeleteAppointment } from "@/lib/services/appointmensts";
 
 /**
  * Appointment Data Card
@@ -11,7 +12,12 @@ import {Timestamp} from "firebase/firestore"
  * @param CardInfo;
  * @returns UI component. -> info about appointments
  */ 
-export function AppointmentCard({CardInfo}: {CardInfo: AppointmentData}) {
+
+interface AppointmentCardProps {
+    CardInfo: AppointmentData;
+    onDeleteSuccess?: (deletedId: string) => void;
+}
+export function AppointmentCard({CardInfo, onDeleteSuccess}: AppointmentCardProps) {
     const [activeId, setActiveId] = useState<string | null>(null)
 
     
@@ -36,7 +42,11 @@ export function AppointmentCard({CardInfo}: {CardInfo: AppointmentData}) {
 
 
         {activeId && (
-            <OpenAppointmentDetails clientInfo={CardInfo} onClose={()=> setActiveId(null)}/>
+            <OpenAppointmentDetails 
+                clientInfo={CardInfo} 
+                onClose={()=> setActiveId(null)}
+                onDeleteSuccess={onDeleteSuccess}
+            />
         )
     }
     </AnimatePresence>
@@ -51,13 +61,15 @@ export function AppointmentCard({CardInfo}: {CardInfo: AppointmentData}) {
 interface OpenAppointmentDetails {
     clientInfo: AppointmentData,
     onClose : () => void
+    onDeleteSuccess? : (deletedId:string) => void; 
 }
 
-function OpenAppointmentDetails({clientInfo, onClose}: OpenAppointmentDetails) {
+function OpenAppointmentDetails({clientInfo, onClose, onDeleteSuccess}: OpenAppointmentDetails) {
 
     const [data,setData] = useState<ClientData | null>(null)
     const [loading,setLoading] = useState(true)
-    
+    const [isDeleting, setIsDeleting] = useState(false);
+
     useEffect(()=>{
         async function loadingData() {
             setLoading(true)
@@ -72,6 +84,27 @@ function OpenAppointmentDetails({clientInfo, onClose}: OpenAppointmentDetails) {
         }
         loadingData()
     },[clientInfo.clientId])
+    
+    const handleDelete = async () => {
+        if (!clientInfo.id) return;
+
+        try {
+            setIsDeleting(true);
+            await DeleteAppointment(clientInfo.id);
+            
+            // 1. Notificar al padre para eliminarlo del estado local
+            if (onDeleteSuccess) {
+                onDeleteSuccess(clientInfo.id);
+            }
+            
+            // 2. Cerrar el modal
+            onClose();
+        } catch (error) {
+            console.error("Error al eliminar la cita:", error);
+        } finally {
+            setIsDeleting(false);
+        }
+    };
     return (
         <>
 
@@ -130,11 +163,16 @@ function OpenAppointmentDetails({clientInfo, onClose}: OpenAppointmentDetails) {
                         )}
                     </section>
                 </section>
-                {/* its not working right now, skip it until we create the feature so users dont get confuse */}
-                {/* <article className="text-xl flex justify-around">
-                    <button className="py-2 px-6 rounded-2xl bg-hot">Delete</button>
-                    <button className="py-2 px-6 rounded-2xl bg-third-light">Update</button>
-                </article> */}
+                {/* Update and Delete buttons */}
+                <article className="text-xl flex justify-around py-04 gap-4 bg-white rounded-b-2xl pb-4">
+                    <button onClick={handleDelete} 
+                        disabled={isDeleting}
+                        className="py-2 px-6 rounded-2xl bg-hot w-1/3"
+                    >
+                        {isDeleting ? 'Deleting...' : 'Delete'}
+                        </button>
+                    <button onClick={() => {console.log(clientInfo.id)}} className="py-2 px-6 rounded-2xl bg-third-light w-1/3">Update</button>
+                </article>
             </motion.section>
         </motion.section>
 
@@ -143,6 +181,13 @@ function OpenAppointmentDetails({clientInfo, onClose}: OpenAppointmentDetails) {
         </>
     )
 }
+
+/**
+ * No Appointments Card
+ * This card is displayed when there are no appointments to show. It provides a message and a link to scan a client sheet to add an appointment.
+ * @param param0 
+ * @returns 
+ */
 
 export function NoAppointmentsCard({message}: {message: string}) {
     return (
@@ -154,6 +199,12 @@ export function NoAppointmentsCard({message}: {message: string}) {
     )
 }
 
+/**
+ * CoOwners Initials
+ * This component displays the initials of co-owners associated with an appointment. It takes a record of co-owners metadata and extracts their initials to display them in a styled format.    
+ * @param param0 
+ * @returns 
+ */
 
 function CoOwnersInitials({coOwnersMeta}: {coOwnersMeta: Record<string, { initials: string }>}) {
       const q = coOwnersMeta
