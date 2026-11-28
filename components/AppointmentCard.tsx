@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {Timestamp} from "firebase/firestore"
 import { DeleteAppointment } from "@/lib/services/appointmensts";
+import { UserForm } from "./forms";
 
 /**
  * Appointment Data Card
@@ -69,6 +70,7 @@ function OpenAppointmentDetails({clientInfo, onClose, onDeleteSuccess}: OpenAppo
     const [data,setData] = useState<ClientData | null>(null)
     const [loading,setLoading] = useState(true)
     const [isDeleting, setIsDeleting] = useState(false);
+    const [isEditing, setIsEditing] = useState(false);
 
     useEffect(()=>{
         async function loadingData() {
@@ -106,80 +108,118 @@ function OpenAppointmentDetails({clientInfo, onClose, onDeleteSuccess}: OpenAppo
         }
     };
     return (
-        <>
-
-        {loading == true ? '' : <>
+    <>
+        {!loading && (
             <motion.section
-            className="bg-dark-accent/80 text-text-primary fixed inset-0 z-50 h-full flex flex-col items-center justify-center"
-            initial={{ opacity: 0 }}
+                className="bg-dark-accent/80 text-text-primary fixed inset-0 z-50 h-full flex flex-col items-center justify-center"
+                initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
             >
-            <motion.section className="rounded-2xl m-8 flex flex-col mx-auto w-11/12 lg:max-w-3/6 md:w-3/4 overflow-y-auto max-h-[92vh] my-auto bg-navy-accent"
-            initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.9, opacity: 0 }}
-            >
-                {/* Names and exit button */}
-                <article className='flex justify-between items-center  rounded-t-2xl text-white p-6'>
-                    <div className="flex justify-end flex-col" >
-                        <h2 className="text-3xl font-semibold">{data?.firstName} {data?.lastName}</h2>
-                        <h4 className="text-sm">Appointment information</h4>
-                    </div>
-                    <div>
-                        <ion-icon onClick={onClose} className="text-3xl" name="close-circle-outline"></ion-icon>
-                    </div>
-                </article>
-                {/* CoOwners and Lead Status */}
-                <section className='p-4 flex flex-col gap-4 bg-white'>
-                    <article className='flex flex-row justify-between items-center gap-2'>
-                        <div>
-                            <span className="text-xs">Sale Owners</span>
-                            <CoOwnersInitials coOwnersMeta={clientInfo.coOwnersMeta} />
+                <motion.section 
+                    className="rounded-2xl m-8 flex flex-col mx-auto w-11/12 lg:max-w-3/6 md:w-3/4 overflow-y-auto max-h-[92vh] my-auto bg-navy-accent"
+                    initial={{ scale: 0.9, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.9, opacity: 0 }}
+                >
+                    {isEditing ? (
+                        /* Edit View */
+                        <div className="p-6 bg-white rounded-2xl text-black">
+                            <div className="flex justify-between items-center mb-4">
+                                <h2 className="text-2xl font-bold">Edit Appointment</h2>
+                                <button 
+                                    onClick={() => setIsEditing(false)} 
+                                    className="text-gray-500 hover:text-black font-semibold"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                            <UserForm 
+                                initialData={data ?? undefined} 
+                                appointmentId={clientInfo.id} 
+                                onSuccess={() => {
+                                    setIsEditing(false);
+                                    onClose();
+                                }} 
+                            />
                         </div>
-                        <BadgeLeadStatus leadStatus={clientInfo.leadStatus} />
-                    </article>
-                        <p className='text-text-gray'>{formatDate(clientInfo.date)}</p>
-                        <h2 className="text-lg">Notes</h2>
-                    <article className="">
-                        <p className="shadow rounded-2xl p-4 bg-white ">{data?.notes}</p>
-                    </article>
-                        <h2 className="text-lg">Contact</h2>
-                    <section className='bg-white rounded-2xl shadow'> 
-                        <article className={`flex flex-col
-                        md:flex-row md:justify-between 
-                        p-4 ${data?.email == '' && data.address == '' ? '' : 'border-b border-text-gray/40'}`}>
-                            {data?.email == '' ? '' : <div className='flex md:justify-center items-center'><ion-icon name="mail-outline"></ion-icon>&nbsp;{data?.email}</div>}
-                            <div className='flex md:justify-center items-center'><ion-icon name="call-outline"></ion-icon>&nbsp;{data?.phoneNumber}</div>
-                        </article>
-                        {data?.state == '' ? '' : (
-                            <article className="bg-white flex items-center rounded-b-2xl p-4">                        
-                            <ion-icon name="location-outline"></ion-icon>
-                            <span>{data?.address}</span>
-                            <span>{data?.city}, </span>
-                            <span>{data?.state}, </span>
-                            <span>{data?.zipCode}</span>
-                        </article>
-                        )}
-                    </section>
-                </section>
-                {/* Update and Delete buttons */}
-                <article className="text-xl flex justify-around py-04 gap-4 bg-white rounded-b-2xl pb-4">
-                    <button onClick={handleDelete} 
-                        disabled={isDeleting}
-                        className="py-2 px-6 rounded-2xl bg-hot w-1/3"
-                    >
-                        {isDeleting ? 'Deleting...' : 'Delete'}
-                        </button>
-                    <button onClick={() => {console.log(clientInfo.id)}} className="py-2 px-6 rounded-2xl bg-third-light w-1/3">Update</button>
-                </article>
-            </motion.section>
-        </motion.section>
+                    ) : (
+                        /* Read-Only Details View */
+                        <>
+                            {/* Header */}
+                            <article className='flex justify-between items-center rounded-t-2xl text-white p-6'>
+                                <div className="flex justify-end flex-col">
+                                    <h2 className="text-3xl font-semibold">{data?.firstName} {data?.lastName}</h2>
+                                    <h4 className="text-sm">Appointment information</h4>
+                                </div>
+                                <div>
+                                    <ion-icon onClick={onClose} className="text-3xl cursor-pointer" name="close-circle-outline"></ion-icon>
+                                </div>
+                            </article>
 
-        </>
-        }
-        </>
-    )
+                            {/* Details Body */}
+                            <section className='p-4 flex flex-col gap-4 bg-white'>
+                                <article className='flex flex-row justify-between items-center gap-2'>
+                                    <div>
+                                        <span className="text-xs">Sale Owners</span>
+                                        <CoOwnersInitials coOwnersMeta={clientInfo.coOwnersMeta} />
+                                    </div>
+                                    <BadgeLeadStatus leadStatus={clientInfo.leadStatus} />
+                                </article>
+                                <p className='text-text-gray'>{formatDate(clientInfo.date)}</p>
+
+                                <h2 className="text-lg">Notes</h2>
+                                <article>
+                                    <p className="shadow rounded-2xl p-4 bg-white">{data?.notes}</p>
+                                </article>
+
+                                <h2 className="text-lg">Contact</h2>
+                                <section className='bg-white rounded-2xl shadow'> 
+                                    <article className={`flex flex-col md:flex-row md:justify-between p-4 ${data?.email === '' && data?.address === '' ? '' : 'border-b border-text-gray/40'}`}>
+                                        {data?.email && (
+                                            <div className='flex md:justify-center items-center'>
+                                                <ion-icon name="mail-outline"></ion-icon>&nbsp;{data?.email}
+                                            </div>
+                                        )}
+                                        <div className='flex md:justify-center items-center'>
+                                            <ion-icon name="call-outline"></ion-icon>&nbsp;{data?.phoneNumber}
+                                        </div>
+                                    </article>
+                                    {data?.state && (
+                                        <article className="bg-white flex items-center rounded-b-2xl p-4">                        
+                                            <ion-icon name="location-outline"></ion-icon>
+                                            <span>{data?.address} </span>
+                                            <span>{data?.city}, </span>
+                                            <span>{data?.state}, </span>
+                                            <span>{data?.zipCode}</span>
+                                        </article>
+                                    )}
+                                </section>
+                            </section>
+
+                            {/* Action Buttons */}
+                            <article className="text-xl flex justify-around py-4 gap-4 bg-white rounded-b-2xl pb-4">
+                                <button 
+                                    onClick={handleDelete} 
+                                    disabled={isDeleting}
+                                    className="py-2 px-6 rounded-2xl bg-hot w-1/3 disabled:opacity-50"
+                                >
+                                    {isDeleting ? 'Deleting...' : 'Delete'}
+                                </button>
+                                <button 
+                                    onClick={() => setIsEditing(true)} 
+                                    className="py-2 px-6 rounded-2xl bg-third-light w-1/3"
+                                >
+                                    Update
+                                </button>
+                            </article>
+                        </>
+                    )}
+                </motion.section>
+            </motion.section>
+        )}
+    </>
+);
 }
 
 /**

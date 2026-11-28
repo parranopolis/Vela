@@ -1,6 +1,6 @@
 import { AppointmentData } from '@/types';
 import { db } from '../firebase/config'
-import { collection, addDoc, query, where, getDocs, Timestamp, orderBy, deleteDoc, doc } from 'firebase/firestore'
+import { collection, addDoc, query, where, getDocs, Timestamp, orderBy, deleteDoc, doc, updateDoc } from 'firebase/firestore'
 /**
  * Bring Information from the Appointments collection in firebase
  * it decide whats the leadStatus on the appointment and build the query base on what the user needs to see
@@ -76,7 +76,8 @@ export async function setUpAppointment(objAppointmentData : object) {
     const collRef = await addDoc(collection(db, 'appointments'), objAppointmentData)
     return collRef.id
    } catch(error){
-    console.log(error)
+    console.error("Error setting up appointment:", error);
+    throw Error;
    }
 }
 
@@ -93,4 +94,17 @@ export async function DeleteAppointment(appointmentId: string) {
     } catch (error) {
         console.error("Error deleting appointment:", error);
     }   
+}
+
+/**
+ * Update an appointment in the Firestore database based on the provided appointment ID and data.
+ * @param appointmentId - The ID of the appointment to be updated.
+ * @param data - An object containing the fields to be updated in the appointment document.
+ * @returns A promise that resolves when the update is complete.
+ * @param appointmentId 
+ * @param data 
+ */
+export async function updateAppointment(appointmentId: string, data: Partial<AppointmentData>) {
+    const ref = doc(db, 'appointments', appointmentId);
+    await updateDoc(ref, data);
 }

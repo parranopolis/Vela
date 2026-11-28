@@ -4,10 +4,11 @@ import React, { useEffect, useState} from "react";
 import { Timestamp } from "firebase/firestore";
 import { getAllUserData, getCoOwners } from '@/lib/services/users'
 import { setClientData, searchClientDuplicates } from '@/lib/services/clients'
-import { setUpAppointment } from "@/lib/services/appointmensts";
+import { setUpAppointment, updateAppointment } from "@/lib/services/appointmensts";
 import { useAuth } from "@/lib/firebase/auth-context";
 import { useRouter } from "next/navigation";
 import { Button } from "./buttons";
+import { AppointmentData } from "@/types";
 
 /**
 * Form component for new entries; retrieves data from localStorage (configured in /scanner)
@@ -16,12 +17,23 @@ import { Button } from "./buttons";
 * Calculates dates and document co-owners.
 * @returns component
  */
-export function UserForm () {
+
+interface UserFormProps{
+    initialData? : ClientData;
+    appointmentId?: string;
+    onSuccess?: ()=> void
+}
+export function UserForm ({initialData, appointmentId, onSuccess}: UserFormProps) {
+    const isEditMode = Boolean(appointmentId); // Determine if we are in edit mode based on the presence of appointmentId
     const route = useRouter()
     const currentDate = new Date()
     const { user } = useAuth()
+    
     // Implement lazy loading for the state at runtime using data from localStorage.
-        const [clientInfo, setClientInfo] = useState<ClientData>(() => {
+    const [clientInfo, setClientInfo] = useState<ClientData>(() => {
+        if (initialData) return initialData;
+
+        
         const defaultState: ClientData = {
             id: '',
             ownerId: '',
@@ -74,68 +86,110 @@ export function UserForm () {
         }));
     };
     // handles form submission to Firebase
-    const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-        e.preventDefault();
-        const q = JSON.parse(localStorage.getItem('coOwnersSelected') || '[]')
-        const coOwners:string[] = [] // contains the id of all owners on this document
-        let coOwnersMeta = {} // contains the co-Owners structure ready to sent to firestore
-        for (const {userId, initials} of q) {
-            coOwners.push(userId)
-            coOwnersMeta = {
-                ...coOwnersMeta,
-                [userId] : {
-                    "initials": initials
-                }
-            }
-        }
-        
-        let appointmentData = {}
-        if(user?.uid){
-            if(coOwners.includes(user.uid)){
-                if(coOwners.length >=2 && coOwners.length <= 3){
-                    searchClientDuplicates(clientInfo.phoneNumber) // check if we have another user with same phone number
-                    .then((data) =>{
-                            if(data && data.length > 0){ // if we have it, return the info.
-                                    return data[0].id // return the user ID
-                                }else{ // if not, create a new user
-                                    return setClientData(clientInfo) // set up new client information. 
-                                }
-                        })
-                        .then((data) => {
-                        console.log(data)
-                        const futureAppointmentDate: Date = new Date(`${appointmentDate}T00:00:00Z`)
-                            
-                        // create the whole object to sent it to firebase and create the appointment
-                        appointmentData = {
-                        primaryOwnerId: clientInfo.ownerId,
-                        clientName: clientInfo.firstName,
-                        clientLastName: clientInfo.lastName,
-                        notes: clientInfo.notes,
-                        createdAt: Timestamp.fromDate(currentDate),
-                        date:  Timestamp.fromDate(futureAppointmentDate),
-                        clientId: data, 
-                        coOwners: coOwners,
-                        coOwnersMeta: coOwnersMeta, 
-                        leadStatus: leadStatus,
-                        saleStatus: 'set_up',
-                    }
-                    setUpAppointment(appointmentData)
-                    .then((data) => {
-                        console.log(data)
-                    })
-                    alert('Appointment Successfully Created')
-                    localStorage.clear()
-                    route.push('/dashboard')
-                })
-                }else{
-                    alert("Check your TO's rules")
-                }
-            }else{
-                alert("Add yourselft as a Owner")
-            }
+ // Convierte el handler a async
+const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
 
+    // 1. Validar sesión del usuario
+    if (!user?.uid) {
+        alert("User session not found.");
+        return;
+    }
+
+    const futureAppointmentDate = new Date(`${appointmentDate}T00:00:00Z`);
+
+    // ==========================================
+    // MODO EDICIÓN (Actualizar cita existente)
+    // ==========================================
+    if (isEditMode && appointmentId) {
+        try {
+            // Preparar payload parcial respetando los tipos de AppointmentData
+            const updatedAppointmentPayload: Partial<AppointmentData> = {
+                clientName: clientInfo.firstName,
+                clientLastName: clientInfo.lastName,
+                notes: clientInfo.notes,
+                leadStatus: leadStatus as 'Hot' | 'Warm' | 'Cold',
+                date: Timestamp.fromDate(futureAppointmentDate),
+            };
+
+            // 1. Guardar cambios en Firestore
+            await updateAppointment(appointmentId, updatedAppointmentPayload);
+
+            // 2. Notificar éxito y cerrar modal a través del callback
+            alert('Appointment Updated Successfully!');
+            if (onSuccess) {
+                onSuccess();
+            }
+            return;
+        } catch (error) {
+            console.error("Error updating appointment:", error);
+            alert("Failed to update appointment. Please try again.");
+            return;
         }
-    };
+    }
+
+    // ==========================================
+    // MODO CREACIÓN (Nueva cita desde cero)
+    // ==========================================
+    const selectedCoOwners = JSON.parse(localStorage.getItem('coOwnersSelected') || '[]');
+    const coOwners: string[] = [];
+    let coOwnersMeta: Record<string, { initials: string }> = {};
+
+    for (const { userId, initials } of selectedCoOwners) {
+        coOwners.push(userId);
+        coOwnersMeta[userId] = { initials };
+    }
+
+    // Validaciones de reglas de negocio para Co-Owners
+    if (!coOwners.includes(user.uid)) {
+        alert("Add yourself as an Owner");
+        return;
+    }
+
+    if (coOwners.length < 2 || coOwners.length > 3) {
+        alert("Check your TO's rules (Must have between 2 and 3 owners)");
+        return;
+    }
+
+    try {
+        // 1. Reutilizar cliente existente si el teléfono coincide, o crear uno nuevo
+        let clientId: string;
+        const duplicateClients = await searchClientDuplicates(clientInfo.phoneNumber);
+
+        if (duplicateClients && duplicateClients.length > 0) {
+            clientId = duplicateClients[0].id;
+        } else {
+            clientId = await setClientData(clientInfo);
+        }
+
+        // 2. Construir objeto completo de la nueva cita
+        const appointmentData: Omit<AppointmentData, 'id'> = {
+            primaryOwnerId: clientInfo.ownerId,
+            clientName: clientInfo.firstName,
+            clientLastName: clientInfo.lastName,
+            notes: clientInfo.notes,
+            createdAt: Timestamp.fromDate(currentDate),
+            date: Timestamp.fromDate(futureAppointmentDate),
+            clientId: clientId,
+            coOwners: coOwners,
+            coOwnersMeta: coOwnersMeta,
+            leadStatus: leadStatus as 'Hot' | 'Warm' | 'Cold',
+            saleStatus: 'set_up',
+        };
+
+        // 3. Crear cita en Firestore
+        await setUpAppointment(appointmentData);
+
+        // 4. Limpiar estado local y redirigir
+        alert('Appointment Successfully Created');
+        localStorage.clear();
+        route.push('/dashboard');
+
+    } catch (error) {
+        console.error("Error submitting appointment:", error);
+        alert("Failed to create appointment. Please check your connection or details.");
+    }
+};
 
     // const createAppointment = (clientInfo)
     const handleLeadStatus = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -156,6 +210,7 @@ export function UserForm () {
   }, []);
 
   useEffect(() =>{
+    if(isEditMode || !clientInfo.phoneNumber) return; // Skip if in edit mode or phone number is empty
     searchClientDuplicates(clientInfo.phoneNumber) // check if we have another user with same phone number
                     .then((data) =>{
                         if(data && data.length > 0){ // if we have it, return the info.
@@ -163,7 +218,7 @@ export function UserForm () {
                                 return data[0].id // return the user ID
                             }
                     })
-  },[clientInfo.phoneNumber])
+  },[clientInfo.phoneNumber, isEditMode, clientInfo.id])
 
     return<>
         <section>
@@ -283,95 +338,128 @@ const calculateAppointmentDate = () =>{
 * @returns A component containing the users to be displayed. 
 */
 
-function CoOwners () {
-    const [initials, setInitials ] = useState<UserData[]>([])
-    const [coOwnersInitialError, setCoOwnersInitialError ] = useState(false)
-    const [readyToSent, setReadyToSent] = useState<UserData[]>([])
-    const [test, setTest ] = useState<string[]>([])
+interface CoOwnersProps {
+    initialCoOwnersMeta?: Record<string, { initials: string }>;
+}
+
+function CoOwners({ initialCoOwnersMeta }: CoOwnersProps): React.ReactNode {
+    const [initials, setInitials] = useState<UserData[]>([]);
+    const [coOwnersInitialError, setCoOwnersInitialError] = useState(false);
+    const [readyToSent, setReadyToSent] = useState<UserData[]>([]);
+    const [test, setTest] = useState<string[]>([]);
 
     useEffect(() => {
-        if(typeof window !== 'undefined'){
-        const coOwnersLocalStorageSavedData = localStorage.getItem('coOwners')
-        
-            if(coOwnersLocalStorageSavedData){
-                const w = JSON.parse(coOwnersLocalStorageSavedData)
-                const filtered = w.filter((item:string) => item !== null && item !== undefined)
-                getCoOwners(filtered)
-                .then(data => {
-                    if(data){
-                        if(filtered.length != data.length)setCoOwnersInitialError(true)
-                            setInitials(data)
+        // Modo Edición
+        if (initialCoOwnersMeta && Object.keys(initialCoOwnersMeta).length > 0) {
+            const formattedUsers: UserData[] = Object.entries(initialCoOwnersMeta).map(([userId, meta]) => ({
+                userId,
+                initials: meta.initials,
+                firstName: '',
+                lastName: '',
+                email: '',
+                phoneNumber: '',
+                associateNumber: ''
+            }));
+            setInitials(formattedUsers);
+            setTest(Object.keys(initialCoOwnersMeta));
+            return;
+        }
+
+        // Modo Creación (localStorage)
+        if (typeof window !== 'undefined') {
+            const coOwnersLocalStorageSavedData = localStorage.getItem('coOwners');
+            if (coOwnersLocalStorageSavedData) {
+                try {
+                    const w = JSON.parse(coOwnersLocalStorageSavedData);
+                    const filtered = w.filter((item: string) => item !== null && item !== undefined);
+                    
+                    if (filtered.length > 0) {
+                        getCoOwners(filtered)
+                            .then(data => {
+                                if (data) {
+                                    if (filtered.length !== data.length) setCoOwnersInitialError(true);
+                                    setInitials(data);
+                                }
+                            })
+                            .catch(err => {
+                                console.error("Error loading co-owners:", err);
+                                setInitials([]);
+                            });
+                    } else {
+                        getAllUsers();
                     }
-                })
+                } catch (e) {
+                    console.error("Error parsing coOwners", e);
+                    getAllUsers();
+                }
+            } else {
+                getAllUsers();
             }
-    }
-    }, [])
+        }
+    }, [initialCoOwnersMeta]);
+
+    const getAllUsers = () => {
+        getAllUserData()
+            .then((data) => {
+                if (data) setInitials(data);
+            })
+            .catch(console.error);
+    };
 
     const handleChange = (e: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
         const elementId = e.currentTarget.id; 
-        
         const innerCircle = e.currentTarget.firstElementChild as HTMLElement;
-        
-        if (!innerCircle) return; // Safety check
+        if (!innerCircle) return;
 
         const isAlreadySelected = innerCircle.classList.contains('bg-navy-accent');
 
         if (test.length < 3 || isAlreadySelected) {
-            
             innerCircle.classList.toggle('bg-navy-accent');
             innerCircle.classList.toggle('bg-third-light');
             innerCircle.classList.toggle('text-white');
 
             if (!isAlreadySelected) {
                 setTest((prev) => [...prev, elementId]);
-                initials.find(u => {
-                    if(u.userId == elementId){
-                        const newReadyToSent = [...readyToSent, u]
-                        setReadyToSent(newReadyToSent)
-                        localStorage.setItem('coOwnersSelected', JSON.stringify(newReadyToSent))
-                    }
-
-                })
+                const foundUser = initials.find(u => u.userId === elementId);
+                if (foundUser) {
+                    const newReadyToSent = [...readyToSent, foundUser];
+                    setReadyToSent(newReadyToSent);
+                    localStorage.setItem('coOwnersSelected', JSON.stringify(newReadyToSent));
+                }
             } else {
                 setTest((prev) => prev.filter(id => id !== elementId));
-                readyToSent.find(u => {
-                    if(u.userId == elementId){
-                        const newReadyToSent = readyToSent.filter(n => n !== u)
-                        setReadyToSent(newReadyToSent)
-                        localStorage.setItem('coOwnersSelected', JSON.stringify(newReadyToSent))
-                    }
-                    
-                })
+                const newReadyToSent = readyToSent.filter(u => u.userId !== elementId);
+                setReadyToSent(newReadyToSent);
+                localStorage.setItem('coOwnersSelected', JSON.stringify(newReadyToSent));
             }
         }
-
     };
-    const getAllUsers = () =>{
-        getAllUserData()
-        .then((data) => {
-            if(data){
-                setInitials(data)
-            }
-        })
-    }
-    return (<>
-        {initials.length === 0 ? 'Loading Co-Owners': <>
-            {initials.map((w) => {
-                return (
-                    <div key={w.userId} id={w.userId} onClick={(e) => handleChange(e)}>
-                        <div className={`border flex w-14 justify-center rounded-full p-4 bg-third-light`}>
-                            {w.initials}
+    return (
+        <>
+            {initials.length === 0 ? (
+                <span>Loading Co-Owners...</span>
+            ) : (
+                <>
+                    {initials.map((w) => (
+                        <div key={w.userId} id={w.userId} onClick={handleChange}>
+                            <div className="border flex w-14 justify-center rounded-full p-4 bg-third-light">
+                                {w.initials}
+                            </div>
+                            {coOwnersInitialError && (
+                                <>
+                                    <div>{w.firstName}</div>
+                                    <div>{w.lastName}</div>
+                                </>
+                            )}
                         </div>
-                        {coOwnersInitialError === false ? '' : (<>
-                            <div>{w.firstName}</div>
-                            <div>{w.lastName}</div>
-                        </>
-                        )
-                    }
-                    </div>
-                )
-            })}
-            {coOwnersInitialError === false ? '' : (<div onClick={getAllUsers} className="bg-secondary text-black flex justify-center items-center rounded-full w-14 border h-14"><ion-icon name="add-outline"></ion-icon></div>)}
-        </>}
-    </>)
+                    ))}
+                    {coOwnersInitialError && (
+                        <div onClick={getAllUsers} className="bg-secondary text-black flex justify-center items-center rounded-full w-14 border h-14 cursor-pointer">
+                            <ion-icon name="add-outline"></ion-icon>
+                        </div>
+                    )}
+                </>
+            )}
+        </>
+    );
 }

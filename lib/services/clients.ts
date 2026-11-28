@@ -20,12 +20,12 @@ export async function clientsListFetchCard(lastDoc?:DocumentSnapshot): Promise<{
     }
 }
 
-export async function setClientData(obj: ClientData) {
+export async function setClientData(obj: ClientData): Promise<string> {
     try{
         const collRef = await addDoc(collection(db, 'clients'), obj)  
         return collRef.id
     }catch(error){
-        return error
+        throw error
     }
 }
 
